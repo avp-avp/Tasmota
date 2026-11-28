@@ -89,6 +89,23 @@ address discovery. `MirtekRead` accepts the reading type, not an address;
 Berry to persistently change the meter address. The driver's fallback address
 is also a fictional example and must not be relied on for a real installation.
 
+## Main web page
+
+The driver implements Tasmota's `web_sensor()` callback. The normal home-page
+sensor table shows total energy, tariff sum, T1-T4, active/reactive power,
+frequency, power factor and voltage/current for each phase. Energy is displayed
+from exact decimal strings, without float rounding. Labels follow the English
+Tasmota UI; units are kWh, W, var, Hz, V and A.
+
+Status and independent energy/instant ages accompany the readings. Until a group
+has received a valid answer, its measurement rows are omitted. Failed polls
+retain the last good values and their increasing ages. Error details remain in
+`MirtekStatus`; the shared-error limitation described below also applies here.
+Opening or refreshing the page never starts an additional meter request.
+
+Upload the updated `mirtek.be`, run `BrRestart`, and refresh the main page.
+No firmware rebuild or MQTT connection is required for the web display.
+
 ## Standard Tasmota telemetry
 
 The driver adds `Mirtek` through `json_append()`. It is included in

@@ -51,6 +51,21 @@ RXBYTES changing during reception: exhausting the bounded status-read loop
 now returns a conservative byte count instead of aborting a valid packet.
 Both requests succeeded after this correction and a Berry VM restart.
 
+## Main web page verification
+
+The installed Berry `web_sensor()` callback was checked through Tasmota's
+normal `?m=1` home-page refresh endpoint. It returned all 19 Mirtek rows,
+including independently aged Energy and Instant data. Displayed energy and
+tariffs matched the driver's last good samples; both startup reads completed
+without failure. No actual meter address or readings are included here.
+
+A separate object in the actual ESP32 Berry VM used synthetic data to verify
+waiting/partial/error/polling states, retaining the exact unsigned energy
+string, and showing a fixed error label rather than raw exception HTML.
+The live meter instance and its configuration were not altered by this check.
+Existing host codec/SPI tests and driver compilation also passed. No firmware
+reflash or additional WB package installation was needed.
+
 ## Limits
 
 The physical display was not available for an independent visual reading.

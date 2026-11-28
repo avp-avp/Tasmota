@@ -213,6 +213,51 @@ class Mirtek
     end
     return result+'}'
   end
+  # Standard Tasmota sensor rows; rendering never sends a meter request.
+  def web_sensor()
+    import string
+    var state='Waiting for data'
+    if !self.running
+      state='Stopped'
+    elif self.pending!=nil || size(self.queue)>0
+      state='Polling'
+    elif self.last_error!=nil
+      state='Error (see MirtekStatus)'
+    elif self.samples.contains('energy') && self.samples.contains('instant')
+      state='Ready'
+    elif size(self.samples)>0
+      state='Partial data'
+    end
+    self.web_row('Status',state)
+    if self.samples.contains('energy')
+      var e=self.samples['energy']
+      # Preserve exact decimal strings, including values above signed u32.
+      self.web_row('Total',e['Total']+' kWh')
+      self.web_row('Tariff sum',e['TariffSum']+' kWh')
+      for key:['T1','T2','T3','T4']
+        self.web_row(key,e[key]+' kWh')
+      end
+      self.web_row('Energy age',str(((tasmota.millis()-self.received_at['energy'])&0x7FFFFFFF)/1000)+' s')
+    end
+    if self.samples.contains('instant')
+      var d=self.samples['instant']
+      self.web_row('Power',string.format('%.0f W',d['P']))
+      self.web_row('Reactive power',string.format('%.0f var',d['Q']))
+      self.web_row('Frequency',string.format('%.2f Hz',d['Freq']))
+      self.web_row('Power factor',string.format('%.3f',d['Cos']))
+      for phase:1..3
+        var n=str(phase)
+        self.web_row('Voltage L'+n,string.format('%.2f V',d['V'+n]))
+        self.web_row('Current L'+n,string.format('%.3f A',d['I'+n]))
+      end
+      self.web_row('Instant age',str(((tasmota.millis()-self.received_at['instant'])&0x7FFFFFFF)/1000)+' s')
+    end
+  end
+  def web_row(label,value)
+    # Labels are fixed; values are formatted numbers or fixed status strings.
+    # Do not inject raw exception text or configuration into HTML.
+    tasmota.web_send('{s}Mirtek '+label+'{m}'+value+'{e}')
+  end
   def json_append()
     tasmota.response_append(',"Mirtek":'+self.sensor_json())
   end
