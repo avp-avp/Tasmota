@@ -227,8 +227,7 @@ class Mirtek
       var e=self.samples['energy']
       # Preserve exact decimal strings, including values above signed u32.
       self.web_row('Total',e['Total']+' kWh')
-      self.web_row('Tariff sum',e['TariffSum']+' kWh')
-      for key:['T1','T2','T3','T4']
+      for key:['T1','T2']
         self.web_row(key,e[key]+' kWh')
       end
       self.web_row('Energy age',str(((tasmota.millis()-self.received_at['energy'])&0x7FFFFFFF)/1000)+' s')
