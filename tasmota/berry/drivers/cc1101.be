@@ -1,17 +1,15 @@
 # Generic packet-mode CC1101 transport over the native Berry SPI module.
 # No Mirtek framing is interpreted here. All waits are bounded.
 class CC1101
-  var bus, gdo, counter, last_edge, stats, configured, rx_length, rx_deadline
+  var bus, gdo, counter, stats, configured, rx_length, rx_deadline
   def init(options)
     import spi
-    import gpio
     self.bus = spi.device({'cs':options.find('cs',5), 'ready_pin':options.find('miso',19), 'hz':options.find('hz',1000000)})
     self.gdo = options.find('gdo',21)
     self.counter = options.find('counter',0)
     self.configured = false
     self.stats = {'tx':0, 'rx':0, 'overflow':0, 'errors':0, 'rearm':0}
     self.rx_length=nil
-    self.last_edge = gpio.counter_read(self.counter)
     if self.read_status(0x30) != 0
       self.close()
       raise 'io_error', 'CC1101 PARTNUM mismatch'
@@ -86,7 +84,6 @@ class CC1101
     self.wait_idle(15)
   end
   def configure(registers,pa)
-    import gpio
     if size(registers)!=47 raise 'value_error','profile must contain 47 bytes' end
     self.idle()
     self.write_burst(0,registers)
@@ -102,17 +99,14 @@ class CC1101
     self.rx_length=nil
     self.strobe(0x3B)
     self.strobe(0x34)
-    self.last_edge=gpio.counter_read(self.counter)
     self.configured=true
   end
   def recover()
-    import gpio
     self.idle()
     self.strobe(0x3A)
     self.rx_length=nil
     self.strobe(0x3B)
     self.strobe(0x34)
-    self.last_edge=gpio.counter_read(self.counter)
   end
   def send(payload)
     import gpio
@@ -152,13 +146,11 @@ class CC1101
       self.recover()
       raise 'timeout_error','CC1101 TX did not complete'
     end
-    self.last_edge=gpio.counter_read(self.counter)
     self.strobe(0x34)
     self.stats['tx']+=1
   end
   def receive()
     import gpio
-    var edge=gpio.counter_read(self.counter)
     # A completed packet is retained in FIFO even after GDO0 goes low.
     # Also inspect FIFO as a fallback; an IRQ count is not packet storage.
     var available=self.stable_status(0x3B)
@@ -173,7 +165,6 @@ class CC1101
         self.recover()
         raise 'timeout_error','incomplete CC1101 FIFO packet'
       end
-      self.last_edge=edge
       return nil
     end
     if gpio.digital_read(self.gdo)!=0 return nil end
@@ -204,11 +195,8 @@ class CC1101
       self.strobe(0x34)
       self.stats['rearm']+=1
     end
-    var raw=self.read_status(0x34)
-    if raw>=128 raw-=256 end
     self.stats['rx']+=1
-    self.last_edge=edge
-    return {'data':payload,'rssi':real(raw)/2-74,'lqi':self.read_status(0x33)&127,'edge':edge,'time':tasmota.millis()}
+    return payload
   end
 end
 return CC1101

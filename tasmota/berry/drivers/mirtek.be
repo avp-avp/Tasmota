@@ -1,12 +1,11 @@
 # Read-only Mirtek Star gateway. One outstanding transaction, bounded retries.
 class Mirtek
   var radio, star, address, pin, period, next_poll, gap, queue, pending
-  var deadline, attempt, last_error, samples, received_at, capture, counters
-  var fast, running, timeout_ms, last_frame
+  var deadline, attempt, last_error, samples, received_at, counters
+  var fast, running, timeout_ms
   def init(options)
     import cc1101
     import mirtek_star
-    import json
     self.address=options.find('address',12345)
     self.pin=bytes(options.find('pin','00000000'))
     if size(self.pin)!=4 || self.address<0 || self.address>=0xFFFF
@@ -21,10 +20,8 @@ class Mirtek
     self.pending=nil
     self.attempt=0
     self.last_error=nil
-    self.last_frame=nil
     self.samples={}
     self.received_at={}
-    self.capture=[]
     self.counters={'ok':0,'failed':0,'retries':0,'rejected':0}
     self.running=false
     self.radio=cc1101(options)
@@ -93,7 +90,6 @@ class Mirtek
   end
   def begin()
     self.star.reset()
-    self.capture=[]
     var cmd=5
     var source=0xFF09
     if self.pending=='instant' cmd=0x2B source=0xFFFF end
@@ -121,21 +117,16 @@ class Mirtek
     var values=self.star.decode(frame,self.address,cmd,0,source)
     self.samples[self.pending]=values
     self.received_at[self.pending]=tasmota.millis()
-    self.last_frame=frame.tohex()
     self.finish(true,nil)
   end
   def loop()
     if !self.running return end
     try
-      # Drain a bounded number of complete radio packets per loop.
+      # Drain replies only while a request is pending.
       for i:0..7
-        var packet=self.radio.receive()
-        if packet==nil break end
-        if self.pending==nil continue end
-        var data=packet['data']
-        if size(self.capture)<16
-          self.capture.push({'ms':packet['time'],'hex':data.tohex(),'prefix':data[0],'rssi':packet['rssi'],'lqi':packet['lqi']})
-        end
+        if self.pending==nil break end
+        var data=self.radio.receive()
+        if data==nil break end
         if size(data)<2 continue end
         var frames=self.star.feed(data[1..size(data)-1])
         for frame:frames
@@ -185,12 +176,15 @@ class Mirtek
     for key:self.received_at.keys()
       age[key]=((tasmota.millis()-self.received_at[key])&0x7FFFFFFF)/1000
     end
-    return {'Running':self.running,'Frame':self.last_frame,'Address':self.address,'Period':self.period,'Pending':self.pending,'Queued':size(self.queue),'Attempts':self.attempt,'Error':self.last_error,'Data':self.samples,'AgeSeconds':age,'Counters':self.counters,'Radio':self.radio.stats,'CodecErrors':self.star.errors,'Fragments':self.capture}
+    return {'Running':self.running,'Address':self.address,'Period':self.period,'Pending':self.pending,'Queued':size(self.queue),'Attempts':self.attempt,'Error':self.last_error,'Data':self.samples,'AgeSeconds':age,'Counters':self.counters,'Radio':self.radio.stats,'CodecErrors':self.star.errors}
   end
   def sensor_json()
     import json
-    var status=self.status()
-    var result=json.dump({'Address':self.address,'Busy':self.pending!=nil || size(self.queue)>0,'Error':self.last_error,'AgeSeconds':status['AgeSeconds']})
+    var age={}
+    for key:self.received_at.keys()
+      age[key]=((tasmota.millis()-self.received_at[key])&0x7FFFFFFF)/1000
+    end
+    var result=json.dump({'Address':self.address,'Busy':self.pending!=nil || size(self.queue)>0,'Error':self.last_error,'AgeSeconds':age})
     result=result[0..size(result)-2]
     if self.samples.contains('energy')
       var energy=self.samples['energy']
