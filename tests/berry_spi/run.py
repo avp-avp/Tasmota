@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--disabled', action='store_true', help='verify the module is absent without USE_BERRY_SPI')
+parser.add_argument('--mirtek', action='store_true', help='also test the pure Star codec and compile Berry radio/gateway modules')
 args = parser.parse_args()
 
 
@@ -69,4 +70,13 @@ with tempfile.TemporaryDirectory(prefix='berry-spi-test-') as tmp:
           '-c', HERE / 'spi_test.cpp', '-o', harness])
     binary = work / 'spi-test'
     call([os.environ.get('CXX', 'c++'), *objects, harness, '-lm', '-ldl', '-o', binary])
-    call([binary])
+    runtime = work / 'runtime'
+    runtime.mkdir()
+    if args.mirtek:
+        for name in ('cc1101.be', 'mirtek_star.be', 'mirtek.be'):
+            shutil.copy(ROOT / 'tasmota/berry/drivers' / name, runtime / name)
+        shutil.copy(HERE / 'mirtek_star_test.be', runtime)
+    test_env = os.environ.copy()
+    if args.mirtek:
+        test_env['BERRY_SPI_TEST_MIRTEK'] = '1'
+    subprocess.run([str(binary)], cwd=runtime, env=test_env, check=True)

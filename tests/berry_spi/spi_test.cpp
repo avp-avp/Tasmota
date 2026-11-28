@@ -29,6 +29,10 @@ static void run(bvm *vm, const char *code, const char *error = nullptr) {
 }
 int main() {
   bvm *vm = be_vm_new();
+  if (getenv("BERRY_SPI_TEST_MIRTEK")) {
+    run(vm, "var tasmota=nil import cc1101 import mirtek import mirtek_star_test assert(type(cc1101)=='class') assert(type(mirtek)=='class') assert(type(mirtek_star_test)=='string')");
+    puts("PASS: Mirtek Star codec and Berry driver compilation");
+  }
 #ifndef USE_BERRY_SPI
   run(vm, "import spi", "import_error");
   be_vm_delete(vm);

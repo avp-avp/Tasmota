@@ -135,5 +135,7 @@ Python 3 and C/C++ compilers; it never accesses attached devices.
 
 A firmware build validates ESP32 integration. CC1101 register transfers,
 timeout cleanup, VM restart and GDO0/Counter were also checked on hardware;
-see [HARDWARE_TEST.md](HARDWARE_TEST.md). Radio packet reception, full power
-cycling and shared-bus operation still need separate validation.
+see [HARDWARE_TEST.md](HARDWARE_TEST.md). The separate
+[Mirtek Berry example](../mirtek/README.md) implements and documents real
+CC1101 packet reception. Full power cycling and shared-bus operation remain
+to be tested.
