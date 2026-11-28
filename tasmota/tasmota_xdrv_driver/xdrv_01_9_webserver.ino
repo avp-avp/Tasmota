@@ -769,7 +769,7 @@ void WifiManagerBegin(bool reset_only) {
 
 void PollDnsWebserver(void) {
   if (DnsServer) { DnsServer->processNextRequest(); }
-  if (Webserver) { Webserver->handleClient(); }
+  if (Webserver && Web.state) { Webserver->handleClient(); }   // handleClient() costs a delay(1)
 }
 
 /*********************************************************************************************/
@@ -860,6 +860,22 @@ void WSSend(int code, int ctype, const String& content)
   Webserver->send(code, GetTextIndexed(ct, sizeof(ct), ctype, kContentTypes), content);
 }
 
+// Write all of buf to client. A short write only happens after a send timeout
+// without progress or when the connection closes, so the remainder is retried
+// while progress is made. Returns false, with the client stopped, if incomplete.
+bool WSClientWrite(WiFiClient &client, const uint8_t *buf, size_t len) {
+  while (len > 0) {
+    size_t n = client.write(buf, len);
+    if ((0 == n) || (n > len)) {
+      client.stop();                               // Incomplete response
+      return false;
+    }
+    buf += n;
+    len -= n;
+  }
+  return true;
+}
+
 /*********************************************************************************************\
  * HTTP Content Chunk handler
 \*********************************************************************************************/
@@ -875,6 +891,7 @@ void WSContentBegin(int code, int ctype) {
 /*-------------------------------------------------------------------------------------------*/
 
 void _WSContentSend(const char* content, size_t size) {  // Lowest level sendContent for all core versions
+  if (0 == size) { return; }                       // Empty content would end a chunked response, WSContentEnd() owns that
   Webserver->sendContent(content, size);
 
   SHOW_FREE_MEM(PSTR("WSContentSend"));
@@ -901,7 +918,12 @@ void WSContentFlush(void) {
 void _WSContentSendBufferChunk_P(const char* content) {
   int len = strlen_P(content);
   if (len < CHUNKED_BUFFER_SIZE) {                 // Append chunk buffer with small content
-    Web.chunk_buffer += (const __FlashStringHelper *)content;
+    if (!Web.chunk_buffer.concat((const __FlashStringHelper *)content)) {
+      // Out of heap: buffer is unchanged, send both directly instead of losing content
+      WSContentFlush();
+      _WSContentSend(content, len);
+      return;
+    }
     len = Web.chunk_buffer.length();
   }
   if (len >= CHUNKED_BUFFER_SIZE) {                // Either content or chunk buffer is oversize
@@ -925,11 +947,13 @@ void WSContentSendRaw_P(const char* content) {     // Content sent without forma
 /*-------------------------------------------------------------------------------------------*/
 
 void WSContentSend(const char* content, size_t size) {
-  // To speed up transmission use chunked buffer if possible
-  if (size < CHUNKED_BUFFER_SIZE) {
+  if (0 == size) { return; }
+  // To speed up transmission use chunked buffer if possible, unless content is binary (contains '\0')
+  if ((size < CHUNKED_BUFFER_SIZE) && (nullptr == memchr(content, '\0', size))) {
     // Terminate non-terminated content
     char buffer[size +1];
-    strlcpy(buffer, content, sizeof(buffer));      // Terminate with '\0'
+    memcpy(buffer, content, size);                 // Content may not be terminated (log lines end with '\1')
+    buffer[size] = '\0';                           // Terminate with '\0'
     _WSContentSendBufferChunk_P(buffer);
   } else {
     WSContentFlush();                              // Flush chunk buffer
@@ -1225,9 +1249,21 @@ void WSContentEnd(void) {
 
   // Fix UDP response #23613
   if (Webserver->isChunked()) {
-    const char *footer_empty = "0\r\n\r\n";
-    Webserver->client().write(footer_empty, 5);      // Signal end of chunked content in one write (doesn't clear core _chunked)
-    delay(5);
+    Webserver->endChunked();                         // Signal end of chunked content in one checked write, clears core _chunked (#25321)
+#ifdef ESP32
+    delay(5);                                      // ESP32 stop() closes at once, ESP8266 stop() already waits for ACK
+#endif  // ESP32
+  }
+
+  // Discard unread request data (e.g. a CRLF after a POST body). lwIP sends a RST instead
+  // of a FIN when closing with unread received data, and the client then drops the end
+  // of the response. Bounded so a client that keeps sending cannot hold us here.
+  uint8_t discard[32];
+  uint32_t discarded = 0;
+  while ((discarded < 1024) && (Webserver->client().available() > 0)) {
+    int n = Webserver->client().read(discard, sizeof(discard));
+    if (n <= 0) { break; }
+    discarded += n;
   }
 
   Webserver->client().stop();
@@ -2590,10 +2626,26 @@ void HandleWifiConfiguration(void) {
       UdpDisconnect();
 #endif  // USE_EMULATION
       int n = WiFi.scanNetworks(true);
-      while(n<0){
+#ifdef ESP32
+      // The driver refuses to start a scan while the station is connecting (esp_wifi_scan_start fails at
+      // once) and, with a SSID that does not exist, the core reconnects forever, so the scan never starts.
+      // Stop the reconnection and try again; Tasmota reconnects on its own schedule once the page is served.
+      if ((WIFI_SCAN_FAILED == n) && (WL_CONNECTED != WiFi.status())) {
+        WiFi.disconnect();
+        for (uint32_t retry = 0; (WIFI_SCAN_FAILED == n) && (retry < 3); retry++) {
+          delay(200);
+          n = WiFi.scanNetworks(true);
+        }
+      }
+#endif  // ESP32
+      // Wait only while the scan runs. WIFI_SCAN_FAILED (-2) is final: scanComplete() keeps returning it,
+      // so waiting for n >= 0 never ended and froze the main loop (web, MQTT, rules) until a restart.
+      uint32_t scan_started = millis();
+      while ((WIFI_SCAN_RUNNING == n) && (!TimeReached(scan_started + 10000))) {
         delay(50); // some magic number - maybe non optimal
         n = WiFi.scanComplete();
       }
+      if (n < 0) { n = 0; }  // Scan failed or took too long: show the page without the list of networks
       AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_WIFI D_SCAN_DONE));
 
       if (0 == n) {
@@ -3017,7 +3069,9 @@ void HandleBackupConfiguration(void) {
   Webserver->sendHeader(F("Content-Disposition"), attachment);
 
   WSSend(200, CT_APP_STREAM, "");
-  myClient.write((const char*)settings_buffer, config_len);
+  if (!WSClientWrite(myClient, settings_buffer, config_len)) {
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_HTTP "Backup configuration incomplete"));
+  }
 
   SettingsBufferFree();
 }
@@ -4104,8 +4158,8 @@ bool CaptivePortal(void) {
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP D_REDIRECTED));
 
     Webserver->sendHeader(F("Location"), String(F("http://")) + IPGetListeningAddressStr(), true);
-    WSSend(302, CT_PLAIN, "");  // Empty content inhibits Content-length header so we have to close the socket ourselves.
-    Webserver->client().stop();  // Stop is needed because we sent no content length
+    WSSend(302, CT_PLAIN, "");  // Sends "Content-Length: 0"
+    Webserver->client().stop();  // Close now instead of waiting for the client to close
     return true;
   }
   return false;
@@ -4669,7 +4723,7 @@ void CmndWebColor(void) {
 void CmndWebSensor(void) {
   if (XdrvMailbox.index < MAX_XSNS_DRIVERS) {
     if (XdrvMailbox.payload >= 0) {
-      bitWrite(Settings->sensors[1][XdrvMailbox.index / 32], XdrvMailbox.index % 32, XdrvMailbox.payload &1);
+      XsnsSensorSet(1, XdrvMailbox.index, XdrvMailbox.payload &1);
     }
   }
   Response_P(PSTR("{\"" D_CMND_WEBSENSOR "\":"));
