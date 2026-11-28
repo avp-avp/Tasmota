@@ -48,7 +48,7 @@ var radio = spi.device({
 
 # CC1101 status-register read: first received byte is chip status;
 # second received byte is VERSION. This does not transmit over RF.
-var reply = radio.transfer(bytes('C100'))
+var reply = radio.transfer(bytes('F100'))
 print(reply[1])
 radio.close()
 ```
@@ -133,5 +133,7 @@ options and buffer validation, duplicate CS claims, timeout cleanup and
 micros rollover, close/reopen, GC and VM deletion/recreation. It requires
 Python 3 and C/C++ compilers; it never accesses attached devices.
 
-A firmware build validates ESP32 integration. Electrical operation,
-GPIO/SPI timing and CC1101 reception still need hardware validation.
+A firmware build validates ESP32 integration. CC1101 register transfers,
+timeout cleanup, VM restart and GDO0/Counter were also checked on hardware;
+see [HARDWARE_TEST.md](HARDWARE_TEST.md). Radio packet reception, full power
+cycling and shared-bus operation still need separate validation.
