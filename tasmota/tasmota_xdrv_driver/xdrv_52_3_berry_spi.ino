@@ -29,6 +29,7 @@ struct BerrySpiDevice {
 
 static BerrySpiDevice *berry_spi_devices = nullptr;
 
+// Keep this declaration here so the .ino preprocessor does not insert it before BerrySpiDevice is defined.
 static void BerrySpiClose(BerrySpiDevice *device);
 static void BerrySpiClose(BerrySpiDevice *device) {
   if (!device || !device->open) { return; }
