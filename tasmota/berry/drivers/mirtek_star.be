@@ -94,10 +94,19 @@ class MirtekStar
         end
         continue
       end
+      # Keep a new start marker even if the truncated frame hit its size limit.
+      if self.escaped && v==0x55
+        self.errors+=1
+        self.frame=bytes('7355')
+        self.wire_size=2
+        self.escaped=false
+        continue
+      end
       self.wire_size+=1
       if self.wire_size>89
         self.errors+=1
         self.reset()
+        if v==0x73 self.frame.add(v) end
         continue
       end
       if self.escaped
@@ -106,14 +115,10 @@ class MirtekStar
           self.frame.add(0x55)
         elif v==0x22
           self.frame.add(0x73)
-        elif v==0x55
-          # Start marker after a truncated frame, possibly split across packets.
-          self.errors+=1
-          self.frame=bytes('7355')
-          self.wire_size=2
         else
           self.errors+=1
           self.reset()
+          if v==0x73 self.frame.add(v) end
         end
       elif v==0x73
         self.escaped=true

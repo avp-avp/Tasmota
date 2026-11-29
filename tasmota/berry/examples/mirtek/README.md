@@ -28,8 +28,8 @@ Upload `cc1101.be`, `mirtek_star.be` and `mirtek.be` from
 example's `autoexec.be` into any existing bootstrap. Scripts are uploaded
 separately; they are not embedded in firmware.
 
-Save `mirtek_config.example.json` as `/mirtek_config.json`. The `address` key is required. Set it to
-the meter's Star address as a decimal integer from 0 to 65534 (65535 is
+Save `mirtek_config.example.json` as `/mirtek_config.json`. Set the required
+`address` key to the meter's Star address as a decimal integer from 0 to 65534 (65535 is
 broadcast). Obtain it from the old gateway or meter communication settings;
 it is not necessarily the factory serial number. Example `12345` is fictional
 and equals hex `0x3039`; the codec handles byte order. PIN `00000000` is four
@@ -69,8 +69,9 @@ counters retain exact decimal precision. There are no separate MQTT topics.
 
 Each group retains its last good sample and independent AgeSeconds on failure.
 Error lists the groups whose latest request failed. Each group clears its own
-error on its next successful read. Age saturates at 2147483647 seconds. Telemetry follows TelePeriod independently
-of polling; page refreshes do not send requests. Raw frames are not retained.
+error on its next successful read. Age saturates at 2147483647 seconds. Telemetry follows
+TelePeriod independently of polling; page refreshes do not send requests.
+Raw frames are not retained.
 
 The profile is 433.86865 MHz GFSK from the working gateway. Only the verified
 30-byte response layouts, variable-length packets up to 60 bytes and
