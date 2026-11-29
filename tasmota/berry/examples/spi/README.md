@@ -42,5 +42,14 @@ Argument/pin conflicts are rejected; electrical disconnection is not detected.
 The module initializes the configured SPI bus on demand, never ends it and
 never reinitializes a running bus. Shared peripherals must use SPI transactions.
 
-For CC1101 wiring and GDO0 through the existing Counter, see the
-[Mirtek example](../mirtek/README.md).
+### CC1101 packet transport
+
+Upload `tasmota/berry/drivers/cc1101.be` to the filesystem root. Connect
+GDO0 to a Tasmota Counter configured for falling edges without debounce.
+Pass its physical GPIO as `gdo` and its zero-based Counter index as `counter`;
+`cs` and `miso` select CSn and SO. Requires `USE_COUNTER`.
+
+`configure(registers, pa)` takes the 47 configuration bytes and a PA value.
+Use normal variable-length FIFO packets, PKTLEN 1–60, APPEND_STATUS off and
+active-high GDO0 sync/end (0x06). `send(payload)` adds the packet length;
+`receive()` returns a payload or `nil` while waiting. Call `close()` to release CS.

@@ -1,7 +1,7 @@
 # Generic packet-mode CC1101 transport over the native Berry SPI module.
-# No Mirtek framing is interpreted here. All waits are bounded.
+# Variable-length FIFO packets, active-high GDO0 sync/end signal.
 class CC1101
-  var bus, gdo, counter, stats, configured, rx_length, rx_deadline
+  var bus, gdo, counter, stats, configured, packet_limit, rx_length, rx_deadline
   def init(options)
     import spi
     self.bus = spi.device({'cs':options.find('cs',5), 'ready_pin':options.find('miso',19), 'hz':options.find('hz',1000000)})
@@ -16,6 +16,7 @@ class CC1101
     end
   end
   def close()
+    self.configured=false
     if self.bus != nil
       self.bus.close()
       self.bus = nil
@@ -84,7 +85,14 @@ class CC1101
     self.wait_idle(15)
   end
   def configure(registers,pa)
-    if size(registers)!=47 raise 'value_error','profile must contain 47 bytes' end
+    if !isinstance(registers,bytes) || size(registers)!=47 raise 'value_error','profile must contain 47 bytes' end
+    if (registers[0x08]&0x33)!=1 || (registers[0x07]&4)!=0
+      raise 'value_error','expected variable-length FIFO packets without appended status'
+    end
+    if (registers[0x02]&0x7F)!=6 || registers[0x06]<1 || registers[0x06]>60
+      raise 'value_error','expected active-high GDO0 sync/end and PKTLEN 1..60'
+    end
+    self.configured=false
     self.idle()
     self.write_burst(0,registers)
     self.write_reg(0x3E,pa)
@@ -99,6 +107,7 @@ class CC1101
     self.rx_length=nil
     self.strobe(0x3B)
     self.strobe(0x34)
+    self.packet_limit=registers[0x06]
     self.configured=true
   end
   def recover()
@@ -110,7 +119,7 @@ class CC1101
   end
   def send(payload)
     import gpio
-    if !self.configured || size(payload)<1 || size(payload)>60
+    if !self.configured || size(payload)<1 || size(payload)>self.packet_limit
       raise 'value_error','radio not configured or invalid packet length'
     end
     self.idle()
@@ -151,6 +160,7 @@ class CC1101
   end
   def receive()
     import gpio
+    if !self.configured raise 'io_error','radio not configured' end
     # A completed packet is retained in FIFO even after GDO0 goes low.
     # Also inspect FIFO as a fallback; an IRQ count is not packet storage.
     var available=self.stable_status(0x3B)
@@ -172,7 +182,7 @@ class CC1101
       self.rx_length=self.bus.transfer(bytes('BF00'))[1]
       self.rx_deadline=tasmota.millis(100)
       available-=1
-      if self.rx_length<1 || self.rx_length>60
+      if self.rx_length<1 || self.rx_length>self.packet_limit
         self.stats['errors']+=1
         var bad=self.rx_length
         self.recover()
