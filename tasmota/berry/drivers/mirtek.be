@@ -241,7 +241,7 @@ class Mirtek
       for phase:1..3
         var n=str(phase)
         self.web_row('Voltage L'+n,string.format('%.2f V',d['V'+n]))
-        self.web_row('Current L'+n,string.format('%.3f A',d['I'+n]))
+        self.web_row('Power L'+n,string.format('%.2f VA',d['V'+n]*d['I'+n]))
       end
       self.web_row('Instant age',str(((tasmota.millis()-self.received_at['instant'])&0x7FFFFFFF)/1000)+' s')
     end
